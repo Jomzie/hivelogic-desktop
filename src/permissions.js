@@ -110,18 +110,27 @@ function callMediaKinds(details) {
   return details.mediaType ? [details.mediaType] : [];
 }
 
+// A screen share (getDisplayMedia) reaches this rule as a "media" request that names no media kinds at all (checked in Electron 37,
+// 2026-11-30). It is allowed from the HiveLogic site because what is shared is still decided by the person, in the share question
+// that display-capture.js asks; without this the share was refused before that question could appear.
+function isScreenShareRequest(permission, details) {
+  return permission === 'media' && callMediaKinds(details).length === 0;
+}
+
 function isAllowedCallMediaRequest(permission, details, trustedOrigin = TRUSTED_APP_ORIGIN) {
   if (permission !== 'media' && permission !== 'display-capture') return false;
   const requestingUrl = (details && (details.requestingUrl || details.securityOrigin)) || '';
   if (!isTrustedOrigin(requestingUrl, trustedOrigin)) return false;
-  if (permission === 'display-capture') return true;
+  if (permission === 'display-capture' || isScreenShareRequest(permission, details)) return true;
   const kinds = callMediaKinds(details);
-  return kinds.length > 0 && kinds.every((k) => k === 'audio' || k === 'video');
+  return kinds.every((k) => k === 'audio' || k === 'video');
 }
 
 function isAllowedCallMediaCheck(permission, requestingOrigin, details, trustedOrigin = TRUSTED_APP_ORIGIN) {
   if (permission !== 'media' && permission !== 'display-capture') return false;
-  if (!isTrustedOrigin(requestingOrigin, trustedOrigin)) return false;
+  // Electron can leave the origin blank on these checks; the page's own address is then in the details.
+  const origin = requestingOrigin || (details && (details.requestingUrl || details.securityOrigin || details.embeddingOrigin)) || '';
+  if (!isTrustedOrigin(origin, trustedOrigin)) return false;
   if (permission === 'display-capture') return true;
   const kinds = callMediaKinds(details);
   return kinds.length > 0 && kinds.every((k) => k === 'audio' || k === 'video');
