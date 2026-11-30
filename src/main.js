@@ -46,6 +46,14 @@ function isCacheableHost(hostname) {
   );
 }
 
+// A small log file (hivelogic.log in the app's data folder), so a call that will not share its screen can be looked into afterwards.
+// Writing it never stops the app: a failure to log is ignored.
+function log(message) {
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'hivelogic.log'), new Date().toISOString() + ' ' + String(message).slice(0, 500) + '\n');
+  } catch (_) { /* never let logging break the app */ }
+}
+
 let mainWindow = null;
 let cache = null;
 let lastServedFromCache = false;

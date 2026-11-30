@@ -28,15 +28,15 @@ test('screen capture is allowed only from the HiveLogic site', () => {
   assert.equal(isAllowedCallMediaCheck('display-capture', 'https://example.com', {}), false);
 });
 
-test('everything else is still refused: other sites, other permissions, unknown media, empty requests', () => {
+test('everything else is still refused: other sites, other permissions, unknown media', () => {
   assert.equal(req('media', ['audio'], 'https://example.com'), false);
   assert.equal(req('media', ['video'], 'https://hivelogic-live.vercel.app.evil.test'), false);
   assert.equal(req('media', ['audio'], 'file:///offline.html'), false);
   assert.equal(req('geolocation', ['audio']), false);
   assert.equal(req('notifications', ['audio']), false);
   assert.equal(req('media', ['audio', 'screen']), false);
-  assert.equal(req('media', []), false);
-  assert.equal(req('media', undefined), false);
+  // A media request naming no kinds is how Electron asks for a screen share: allowed from the HiveLogic site (test below), refused elsewhere.
+  assert.equal(req('media', [], 'https://example.com'), false);
   assert.equal(isAllowedCallMediaCheck('media', TRUSTED_APP_ORIGIN, {}), false);
 });
 
@@ -137,4 +137,21 @@ test('a failed window lookup never ends the share, and every step is written to 
   const f = share({ throwOn: 'sources', notes: failed });
   await f.run();
   assert.match(failed.at(-1), /^screen share failed: x$/);
+});
+
+// Checked in Electron 37 (2026-11-30): a screen share reaches the permission rule as a "media" request with NO media kinds, and the
+// checks for camera and microphone can arrive with a blank origin and the page's address in the details. Both were refused, so Share
+// did nothing and the camera could read as missing.
+test('a screen share (a media request naming no kinds) is allowed from the HiveLogic site only', () => {
+  assert.equal(req('media', []), true);
+  assert.equal(req('media', [], 'https://evil.example'), false);
+  assert.equal(req('media', ['audio', 'video']), true);
+  assert.equal(req('media', ['audio', 'midi']), false);
+});
+
+test('a camera or microphone check with a blank origin reads the page address from the details', () => {
+  const page = TRUSTED_APP_ORIGIN + '/#/hiveconnect';
+  assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'video', embeddingOrigin: page, requestingUrl: '' }), true);
+  assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'audio', embeddingOrigin: 'https://evil.example/', requestingUrl: '' }), false);
+  assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'video' }), false, 'no address anywhere is refused');
 });
