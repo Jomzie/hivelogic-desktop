@@ -28,6 +28,7 @@ const {
 } = require('./permissions');
 const { installDisplayCapture } = require('./display-capture');
 const { createNativeSpeechService } = require('./native-speech');
+const { createShareBorder } = require('./share-border');
 const { createSpeechAuthorization } = require('./speech-authorization');
 const { createScreenAnnotate } = require('./screen-annotate');
 
@@ -232,6 +233,60 @@ function stopScreenAnnotate() {
   } catch (_) {}
 }
 
+/* ------------------------------------------------------------------ */
+/* Red border while sharing the entire screen                           */
+/*                                                                      */
+/* The page (HiveConnect) says when an entire-screen share starts and   */
+/* renews that every few seconds; src/share-border.js puts a red frame  */
+/* on every monitor and takes it down when the renewals stop. The       */
+/* window is click-through, never takes focus, and is hidden from the   */
+/* screen capture, so the presenter sees it and the call does not.      */
+/* ------------------------------------------------------------------ */
+let shareBorder = null;
+
+function buildBorderWindow(plan) {
+  const win = new BrowserWindow({
+    x: plan.x,
+    y: plan.y,
+    width: plan.width,
+    height: plan.height,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setIgnoreMouseEvents(true);
+  // Leave this window out of screen capture (Windows 10 2004 and later, and macOS): the border is for the presenter only.
+  win.setContentProtection(true);
+  win.loadFile(path.join(__dirname, 'overlay', 'border.html'));
+  win.once('ready-to-show', () => win.showInactive());
+  return win;
+}
+
+function ensureShareBorder() {
+  if (shareBorder) return shareBorder;
+  shareBorder = createShareBorder({ screen, createBorderWindow: buildBorderWindow });
+  return shareBorder;
+}
+
+function stopShareBorder() {
+  if (!shareBorder) return;
+  try {
+    shareBorder.stop();
+  } catch (_) {}
+}
+
 // Only a window this process created may drive the toolbar channels. These
 // pages are local file:// documents, so isTrustedIpcSender() — which asks
 // "did this come from the HiveLogic web origin" — correctly says no about
@@ -414,6 +469,16 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // A reload, a sign-out redirect or a crashed page ends the share with it, so the red border goes at once instead of waiting for its
+  // renewals to stop.
+  mainWindow.webContents.on('did-start-navigation', (event, _url, inPlaceLegacy, mainFrameLegacy) => {
+    // Newer Electron puts these on the event; older versions pass them as arguments. Read either.
+    const isMain = event && typeof event.isMainFrame === 'boolean' ? event.isMainFrame : mainFrameLegacy;
+    const sameDoc = event && typeof event.isSameDocument === 'boolean' ? event.isSameDocument : inPlaceLegacy;
+    if (isMain && !sameDoc) stopShareBorder();
+  });
+  mainWindow.webContents.on('render-process-gone', () => stopShareBorder());
+
   mainWindow.on('close', () => saveWindowState(mainWindow));
   mainWindow.on('closed', () => {
     speechAuthorization.clear();
@@ -428,6 +493,7 @@ function createWindow() {
     // running behind an invisible always-on-top layer, with no window left to
     // reach it from. Killing the overlays here is what lets that event fire.
     stopScreenAnnotate();
+    stopShareBorder();
     mainWindow = null;
   });
 }
@@ -595,6 +661,14 @@ ipcMain.handle('hl-screen-annotate-state', (event) => {
   return { active: state.active === true, drawing: state.drawing === true };
 });
 
+/* ---- red border while sharing the entire screen: from the HiveLogic page ---- */
+// Same trust boundary as screen markup: the real HiveLogic origin, in the real main window, or nothing.
+ipcMain.handle('hl-share-border-set', (event, on) => {
+  if (!trustedMainSender(event)) return { ok: false, active: false, code: 'permission_denied' };
+  if (on !== true && !shareBorder) return { ok: true, active: false };
+  return ensureShareBorder().set(on === true);
+});
+
 /* ---- screen markup: from our own overlay windows ---- */
 ipcMain.on('hl-overlay-stroke', (event) => {
   if (!overlaySender(event)) return;
@@ -693,12 +767,14 @@ app.on('before-quit', () => {
   wakeEnabledSenders.clear();
   nativeSpeech.cancelRecognition();
   stopScreenAnnotate();
+  stopShareBorder();
 });
 
 // Belt and braces on the global hotkey: whatever else happens on the way out,
 // the machine does not keep a HiveLogic key binding after HiveLogic is gone.
 app.on('will-quit', () => {
   stopScreenAnnotate();
+  stopShareBorder();
   try {
     globalShortcut.unregisterAll();
   } catch (_) {}
