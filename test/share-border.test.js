@@ -30,7 +30,7 @@ function fakeScreen(displays) {
   };
 }
 
-function harness({ displays = [DISPLAY_1], failFor = null } = {}) {
+function harness({ displays = [DISPLAY_1], failFor = null, target } = {}) {
   const screen = fakeScreen(displays);
   const built = [];
   const states = [];
@@ -48,6 +48,7 @@ function harness({ displays = [DISPLAY_1], failFor = null } = {}) {
       return win;
     },
     onStateChange: (s) => states.push(s.active),
+    getTargetDisplayId: target === undefined ? undefined : () => target.id,
     setTimeout: fakeTimers.setTimeout,
     clearTimeout: fakeTimers.clearTimeout,
   });
@@ -185,4 +186,35 @@ test('every way the app or the page can end takes the border down', () => {
 test('the page gets a setShareBorder bridge that fails safe, and the packaged-preload check expects it', () => {
   assert.match(PRELOAD, /setShareBorder: async \(on\) => \{[\s\S]*?ipcRenderer\.invoke\('hl-share-border-set', on === true\)[\s\S]*?\{ ok: false, active: false \}/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'verify-packaged-preload.js'), 'utf8'), /includes\('setShareBorder'\)/);
+});
+
+test('with a picked screen, only that monitor gets a border', () => {
+  const target = { id: 1 };
+  const h = harness({ displays: [DISPLAY_1, DISPLAY_2], target });
+  assert.deepEqual(h.border.set(true), { ok: true, active: true, windows: 1 });
+  assert.equal(h.built[0].plan.displayId, 1);
+  const other = harness({ displays: [DISPLAY_1, DISPLAY_2], target: { id: '2' } });
+  other.border.set(true);
+  assert.equal(other.built.length, 1);
+  assert.equal(other.built[0].plan.displayId, 2, 'the id may arrive as text');
+});
+
+test('a screen that is not known, or no longer plugged in, falls back to every monitor', () => {
+  for (const id of [null, '', '999']) {
+    const h = harness({ displays: [DISPLAY_1, DISPLAY_2], target: { id } });
+    assert.equal(h.border.set(true).windows, 2, 'target ' + JSON.stringify(id));
+  }
+});
+
+test('picking a different screen while the border is up moves it, and refresh does nothing when no border is up', () => {
+  const target = { id: 1 };
+  const h = harness({ displays: [DISPLAY_1, DISPLAY_2], target });
+  h.border.refresh();
+  assert.equal(h.built.length, 0);
+  h.border.set(true);
+  target.id = 2;
+  h.border.refresh();
+  assert.equal(h.built.length, 2);
+  assert.equal(h.built[0].destroyed, true);
+  assert.equal(h.border.state().windows, 1);
 });
