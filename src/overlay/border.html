@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
+<title>HiveLogic — you are sharing your screen</title>
+<style>
+  /* The window is transparent and click-through; the only thing painted is a red frame just inside the screen edge. It is hidden from
+     the screen capture (main.js asks the OS to leave this window out), so the people watching never see it — it is for the presenter. */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #frame {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    border: 5px solid #e5242b;
+    /* A soft inner edge so the frame still reads over a red or dark window. */
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 0 14px rgba(229, 36, 43, 0.45);
+  }
+</style>
+</head>
+<body>
+<div id="frame" role="presentation"></div>
+</body>
+</html>

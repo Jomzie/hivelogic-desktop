@@ -241,6 +241,16 @@ contextBridge.exposeInMainWorld('hivelogicDesktop', {
       return { ok: false, active: false, drawing: false };
     }
   },
+  // The red border around the whole screen while an entire-screen share is running. The page turns it on and renews it every few
+  // seconds; the app takes it down on its own when the renewals stop.
+  setShareBorder: async (on) => {
+    try {
+      const r = await ipcRenderer.invoke('hl-share-border-set', on === true);
+      return { ok: !!(r && r.ok), active: !!(r && r.active) };
+    } catch (_) {
+      return { ok: false, active: false };
+    }
+  },
   screenAnnotateState: async () => {
     try {
       return normalizeAnnotateState(await ipcRenderer.invoke('hl-screen-annotate-state'));

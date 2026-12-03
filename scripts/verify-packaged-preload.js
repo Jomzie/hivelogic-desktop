@@ -27,6 +27,7 @@ assert.equal(
 );
 
 assert.equal(packagedText.includes('startScreenAnnotate'), true);
+assert.equal(packagedText.includes('setShareBorder'), true);
 
 /* Screen markup is eight more files that have to be inside the asar, and the
  * failure if one is missing is silent AND stranding: the overlay opens fully
