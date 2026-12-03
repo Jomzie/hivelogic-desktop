@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * A red border around the whole screen while you are sharing it.
+ * A red border around the screen you are sharing (only that monitor when several are plugged in).
  *
  * Jomell, 2026-12-02: "whenever we share screen, for example i will share my entire screen, create a red border in my screen so that i
  * know that my screen is being shared."
@@ -36,6 +36,9 @@ function planKey(plan) {
 
 function createShareBorder(deps) {
   const { screen, createBorderWindow, onStateChange } = deps;
+  // Which monitor is being shared (the id of the screen the person picked), or null when that is not known. Known: only that monitor gets a
+  // frame. Not known, or no longer plugged in: every monitor does, so the warning is never missing.
+  const getTargetDisplayId = typeof deps.getTargetDisplayId === 'function' ? deps.getTargetDisplayId : () => null;
   const setTimer = deps.setTimeout || setTimeout;
   const clearTimer = deps.clearTimeout || clearTimeout;
   const leaseMs = Number.isFinite(deps.leaseMs) && deps.leaseMs > 0 ? deps.leaseMs : LEASE_MS;
@@ -63,6 +66,12 @@ function createShareBorder(deps) {
   function sync() {
     let plans = [];
     try { plans = overlayPlans(screen.getAllDisplays()); } catch (_) { plans = []; }
+    let target = null;
+    try { target = getTargetDisplayId(); } catch (_) { target = null; }
+    if (target != null && target !== '') {
+      const only = plans.filter((p) => String(p.displayId) === String(target));
+      if (only.length) plans = only;
+    }
     const wanted = new Map(plans.map((p) => [planKey(p), p]));
     for (const [key, entry] of windows) {
       if (!wanted.has(key)) { closeWindow(entry); windows.delete(key); }
@@ -124,6 +133,8 @@ function createShareBorder(deps) {
     set(on) { return on === true ? start() : stop(); },
     start,
     stop,
+    // The picked screen changed while the border is up (a new share): redraw on the right monitor.
+    refresh() { if (active) sync(); },
     state() { return { active, windows: windows.size }; },
     ownsSender(id) {
       for (const entry of windows.values()) {

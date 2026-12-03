@@ -28,13 +28,16 @@ function screenLabel(source, index) {
 }
 
 function installDisplayCapture(electronSession, deps, trustedOrigin) {
-  const { desktopCapturer, dialog, systemPreferences, shell, BrowserWindow, platform, log } = deps;
+  const { desktopCapturer, dialog, systemPreferences, shell, BrowserWindow, platform, log, onScreenChosen } = deps;
+  // Tell the red border which monitor was picked (null: not known). Must never break a share.
+  const chosen = (id) => { try { if (typeof onScreenChosen === 'function') onScreenChosen(id == null || id === '' ? null : String(id)); } catch (_) { /* the border is only a warning */ } };
   const note = (m) => { try { if (typeof log === 'function') log(m); } catch (_) { /* logging must never break a share */ } };
   const os = platform || process.platform;
 
   electronSession.setDisplayMediaRequestHandler(
     async (request, callback) => {
       let answered = false;
+      chosen(null);   // a new request: forget the last share's screen
       const answer = (value) => {
         if (answered) return;
         answered = true;
@@ -94,8 +97,10 @@ function installDisplayCapture(electronSession, deps, trustedOrigin) {
           note('screen share cancelled');
           return answer(null);
         }
-        note('screen share started');
-        return answer({ video: choices[result.response] });
+        const picked = choices[result.response];
+        chosen(picked && picked.display_id);
+        note('screen share started, display ' + (picked && picked.display_id ? picked.display_id : 'unknown'));
+        return answer({ video: picked });
       } catch (e) {
         note('screen share failed: ' + (e && e.message ? e.message : e));
         return answer(null);

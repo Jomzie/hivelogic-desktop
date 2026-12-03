@@ -57,7 +57,7 @@ test('the installed handlers answer once and fail closed', () => {
 });
 
 // ---- screen sharing handler ---------------------------------------------------------------------------------
-function share({ platform = 'darwin', status = 'granted', sources, response = 0, origin = TRUSTED_APP_ORIGIN, throwOn, windowLookupThrows = false, notes } = {}) {
+function share({ platform = 'darwin', status = 'granted', sources, response = 0, origin = TRUSTED_APP_ORIGIN, throwOn, windowLookupThrows = false, notes, chosen } = {}) {
   let handler;
   let options;
   const dialogs = [];
@@ -72,6 +72,7 @@ function share({ platform = 'darwin', status = 'granted', sources, response = 0,
       shell: { openExternal: (u) => opened.push(u) },
       BrowserWindow: { getFocusedWindow: () => { if (windowLookupThrows) throw new TypeError('bad window'); return undefined; } },
       log: (m) => { if (notes) notes.push(m); },
+      onScreenChosen: chosen ? (id) => chosen.push(id) : undefined,
     },
     TRUSTED_APP_ORIGIN
   );
@@ -128,7 +129,7 @@ test('a failed window lookup never ends the share, and every step is written to 
   const notes = [];
   const s = share({ windowLookupThrows: true, response: 0, notes });
   assert.deepEqual(await s.run(), { video: { id: 'screen:1', name: 'Entire screen' } });
-  assert.deepEqual(notes, ['screen share asked for', 'screen recording permission: granted', 'screens found: 1', 'screen share started']);
+  assert.deepEqual(notes, ['screen share asked for', 'screen recording permission: granted', 'screens found: 1', 'screen share started, display unknown']);
   const denied = [];
   const d = share({ status: 'denied', response: 1, notes: denied });
   await d.run();
@@ -154,4 +155,37 @@ test('a camera or microphone check with a blank origin reads the page address fr
   assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'video', embeddingOrigin: page, requestingUrl: '' }), true);
   assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'audio', embeddingOrigin: 'https://evil.example/', requestingUrl: '' }), false);
   assert.equal(isAllowedCallMediaCheck('media', '', { mediaType: 'video' }), false, 'no address anywhere is refused');
+});
+
+test('the screen that was picked is handed to the red border; a cancel or an unknown screen hands over nothing', async () => {
+  const chosen = [];
+  const s = share({ sources: [{ id: 'screen:0:0', name: 'Screen 1', display_id: '63050018' }, { id: 'screen:1:0', name: 'Screen 2', display_id: '2647068784' }], response: 0, chosen });
+  await s.run();
+  assert.deepEqual(chosen, [null, '63050018'], 'forgets the last share, then names the picked monitor');
+  const second = [];
+  await share({ sources: [{ id: 'screen:0:0', name: 'Screen 1', display_id: '63050018' }, { id: 'screen:1:0', name: 'Screen 2', display_id: '2647068784' }], response: 1, chosen: second }).run();
+  assert.deepEqual(second, [null, '2647068784']);
+  const cancelled = [];
+  await share({ sources: [{ id: 'a', name: 'A', display_id: '1' }, { id: 'b', name: 'B', display_id: '2' }], response: 2, chosen: cancelled }).run();
+  assert.deepEqual(cancelled, [null]);
+  const unknown = [];
+  await share({ response: 0, chosen: unknown }).run();
+  assert.deepEqual(unknown, [null, null], 'a screen with no id: the border falls back to every monitor');
+});
+
+test('a border hook that throws never ends the share', async () => {
+  let handler;
+  installDisplayCapture(
+    { setDisplayMediaRequestHandler(h) { handler = h; } },
+    {
+      platform: 'win32',
+      desktopCapturer: { getSources: async () => [{ id: 's', name: 'Screen 1', display_id: '1' }] },
+      dialog: { showMessageBox: async () => ({ response: 0 }) },
+      BrowserWindow: { getFocusedWindow: () => undefined },
+      onScreenChosen: () => { throw new Error('border broke'); },
+    },
+    TRUSTED_APP_ORIGIN
+  );
+  const out = await new Promise((resolve) => handler({ frame: { url: TRUSTED_APP_ORIGIN } }, (v) => resolve(v)));
+  assert.equal(out.video.id, 's');
 });

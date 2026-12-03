@@ -243,6 +243,8 @@ function stopScreenAnnotate() {
 /* screen capture, so the presenter sees it and the call does not.      */
 /* ------------------------------------------------------------------ */
 let shareBorder = null;
+// The id of the monitor the person picked in the share question (null when unknown, as with the macOS system picker).
+let sharedDisplayId = null;
 
 function buildBorderWindow(plan) {
   const win = new BrowserWindow({
@@ -276,7 +278,7 @@ function buildBorderWindow(plan) {
 
 function ensureShareBorder() {
   if (shareBorder) return shareBorder;
-  shareBorder = createShareBorder({ screen, createBorderWindow: buildBorderWindow });
+  shareBorder = createShareBorder({ screen, createBorderWindow: buildBorderWindow, getTargetDisplayId: () => sharedDisplayId });
   return shareBorder;
 }
 
@@ -707,7 +709,7 @@ app.whenReady().then(() => {
   installCallMediaPolicy(session.defaultSession, TRUSTED_APP_ORIGIN);
   installDisplayCapture(
     session.defaultSession,
-    { desktopCapturer, dialog, systemPreferences, shell, BrowserWindow, log: (m) => log(m) },
+    { desktopCapturer, dialog, systemPreferences, shell, BrowserWindow, log: (m) => log(m), onScreenChosen: (id) => { sharedDisplayId = id; if (shareBorder) shareBorder.refresh(); } },
     TRUSTED_APP_ORIGIN
   );
   installNetworkLayer(session.defaultSession);
